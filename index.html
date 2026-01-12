@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>네온 테트리스</title>
+    <style>
+        /* 기본 설정 및 밝은 배경 */
+        body {
+            background-color: #f0f2f5;
+            /* 배경 이미지 변경 (밝은 자연 풍경 + 흰색 오버레이) */
+            background-image: linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.6)), url('https://images.unsplash.com/photo-1470770841072-f978cf4d019e?q=80&w=2070&auto=format&fit=crop');
+            background-size: cover;
+            background-position: center;
+
+            color: #333; /* 텍스트 색상을 어둡게 변경 (가독성) */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .game-container {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+        }
+
+        /* 메인 게임 캔버스 스타일 */
+        canvas#tetris {
+            border: 5px solid #fff; /* 깔끔한 흰색 테두리 */
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15); /* 부드러운 그림자 */
+            background-color: #1a1a1a; /* 블록이 잘 보이도록 게임 판은 어둡게 유지 */
+            border-radius: 4px;
+        }
+
+        /* 사이드바 (점수, 레벨, 다음 블록) */
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            min-width: 150px;
+        }
+
+        .info-box {
+            background-color: rgba(255, 255, 255, 0.9); /* 밝은 반투명 카드 스타일 */
+            padding: 15px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            border: 1px solid rgba(255,255,255,0.5);
+        }
+
+        .info-label {
+            font-size: 0.9em;
+            color: #666; /* 라벨 색상 회색조 */
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        .info-value {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #222; /* 값 색상 진하게 */
+        }
+
+        /* 다음 블록 캔버스 */
+        canvas#next {
+            background-color: #1a1a1a; /* 메인 캔버스와 통일 */
+            border: 2px solid #eee;
+            margin: 0 auto;
+            display: block;
+            border-radius: 4px;
+        }
+
+        /* 조작법 안내 */
+        .controls {
+            margin-top: 30px;
+            text-align: center;
+            color: #555;
+            font-size: 0.9em;
+            background-color: rgba(255, 255, 255, 0.85);
+            padding: 12px 25px;
+            border-radius: 50px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+        
+        .key {
+            display: inline-block;
+            background: #fff;
+            padding: 4px 8px;
+            border-radius: 6px;
+            margin: 0 4px;
+            color: #333;
+            border: 1px solid #ddd;
+            font-weight: bold;
+            box-shadow: 0 2px 0 #ccc; /* 키보드 입체감 */
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <!-- 메인 게임 화면 -->
+        <canvas id="tetris" width="240" height="400"></canvas>
+
+        <!-- 사이드바 정보 -->
+        <div class="sidebar">
+            <div class="info-box">
+                <div class="info-label">Score</div>
+                <div id="score" class="info-value">0</div>
+            </div>
+            <div class="info-box">
+                <div class="info-label">Level</div>
+                <div id="level" class="info-value">1</div>
+            </div>
+            <div class="info-box">
+                <div class="info-label">Next</div>
+                <canvas id="next" width="80" height="80"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <p><span class="key">←</span> <span class="key">→</span> 이동 | <span class="key">↑</span> 회전 | <span class="key">↓</span> 내리기 | <span class="key">Space</span> 한방에 내리기</p>
+    </div>
+
+    <script>
+        // --- 1. 초기 설정 및 상수 정의 ---
+        const canvas = document.getElementById('tetris');
+        const context = canvas.getContext('2d');
+        const nextCanvas = document.getElementById('next');
+        const nextContext = nextCanvas.getContext('2d');
+
+        // 블록 크기를 20배 확대 (10x20 그리드를 240x400 픽셀로 표현)
+        context.scale(20, 20);
+        nextContext.scale(20, 20);
+
+        // 7가지 블록 모양 정의 (T, Z, S, O, I, J, L)
+        const pieces = 'ILJOTSZ';
+        const colors = [
+            null,
+            '#FF0D72', // T (Magenta)
+            '#0DC2FF', // O (Cyan)
+            '#0DFF72', // S (Green)
+            '#F538FF', // Z (Purple/Pinkish)
+            '#FF8E0D', // L (Orange)
+            '#FFE138', // J (Yellow)
+            '#3877FF', // I (Blue)
+        ];
+
+        // --- 2. 핵심 로직 함수들 ---
+
+        // 그리드(매트릭스) 생성
+        function createMatrix(w, h) {
+            const matrix = [];
+            while (h--) {
+                matrix.push(new Array(w).fill(0));
+            }
+            return matrix;
+        }
+
+        // 블록 모양 생성
+        function createPiece(type) {
+            if (type === 'I') {
+                return [
+                    [0, 1, 0, 0],
+                    [0, 1, 0, 0],
+                    [0, 1, 0, 0],
+                    [0, 1, 0, 0],
+                ];
+            } else if (type === 'L') {
+                return [
+                    [0, 2, 0],
+                    [0, 2, 0],
+                    [0, 2, 2],
+                ];
+            } else if (type === 'J') {
+                return [
+                    [0, 3, 0],
+                    [0, 3, 0],
+                    [3, 3, 0],
+                ];
+            } else if (type === 'O') {
+                return [
+                    [4, 4],
+                    [4, 4],
+                ];
+            } else if (type === 'Z') {
+                return [
+                    [5, 5, 0],
+                    [0, 5, 5],
+                    [0, 0, 0],
+                ];
+            } else if (type === 'S') {
+                return [
+                    [0, 6, 6],
+                    [6, 6, 0],
+                    [0, 0, 0],
+                ];
+            } else if (type === 'T') {
+                return [
+                    [0, 7, 0],
+                    [7, 7, 7],
+                    [0, 0, 0],
+                ];
+            }
+        }
+
+        // 블록 그리기 (그라데이션 효과 포함)
+        function drawMatrix(matrix, offset, ctx) {
+            matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        // 그라데이션 생성 (입체감 부여)
+                        // 캔버스 scale이 20이므로, x, y 좌표계는 1단위가 1블록임
+                        // 실제 픽셀 단위 그라데이션을 위해 createLinearGradient 사용 시 주의 필요하지만
+                        // fillStyle은 스케일의 영향을 받으므로 상대 좌표 사용 가능
+                        
+                        // 단순한 색상 채우기 대신 약간의 밝기 변화를 주어 입체감 표현
+                        ctx.fillStyle = colors[value];
+                        ctx.fillRect(x + offset.x, y + offset.y, 1, 1);
+                        
+                        // 블록 테두리 (입체감용 하이라이트/그림자)
+                        ctx.lineWidth = 0.05;
+                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+                        ctx.strokeRect(x + offset.x, y + offset.y, 1, 1);
+                        
+                        // 내부 그라데이션 느낌 (중앙을 밝게)
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+                        ctx.fillRect(x + offset.x + 0.1, y + offset.y + 0.1, 0.8, 0.8);
+                    }
+                });
+            });
+        }
+
+        // 전체 화면 그리기
+        function draw() {
+            // 메인 게임 화면 클리어
+            context.fillStyle = '#000';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+
+            drawMatrix(arena, {x: 0, y: 0}, context);
+            drawMatrix(player.matrix, player.pos, context);
+        }
+
+        // 다음 블록 미리보기 그리기
+        function drawNext() {
+            nextContext.fillStyle = '#000';
+            nextContext.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+            
+            // 중앙 정렬 계산
+            const offsetX = (4 - nextPiece.length) / 2;
+            const offsetY = (4 - nextPiece.length) / 2;
+            
+            drawMatrix(nextPiece, {x: offsetX, y: offsetY}, nextContext);
+        }
+
+        // 블록 합치기 (바닥에 닿았을 때)
+        function merge(arena, player) {
+            player.matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        arena[y + player.pos.y][x + player.pos.x] = value;
+                    }
+                });
+            });
+        }
+
+        // 블록 회전
+        function rotate(matrix, dir) {
+            for (let y = 0; y < matrix.length; ++y) {
+                for (let x = 0; x < y; ++x) {
+                    [
+                        matrix[x][y],
+                        matrix[y][x],
+                    ] = [
+                        matrix[y][x],
+                        matrix[x][y],
+                    ];
+                }
+            }
+            if (dir > 0) {
+                matrix.forEach(row => row.reverse());
+            } else {
+                matrix.reverse();
+            }
+        }
+
+        // 충돌 감지
+        function collide(arena, player) {
+            const [m, o] = [player.matrix, player.pos];
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 &&
+                       (arena[y + o.y] &&
+                        arena[y + o.y][x + o.x]) !== 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // 줄 삭제 및 점수 계산
+        function arenaSweep() {
+            let rowCount = 1;
+            outer: for (let y = arena.length - 1; y > 0; --y) {
+                for (let x = 0; x < arena[y].length; ++x) {
+                    if (arena[y][x] === 0) {
+                        continue outer;
+                    }
+                }
+
+                // 줄 삭제 로직: 해당 줄을 없애고 맨 위에 빈 줄 추가
+                const row = arena.splice(y, 1)[0].fill(0);
+                arena.unshift(row);
+                ++y;
+
+                player.score += rowCount * 10;
+                rowCount *= 2;
+                
+                // 레벨 업 로직 (점수가 오르면 레벨도 오름)
+                updateLevel();
+            }
+        }
+
+        function updateLevel() {
+            // 50점마다 레벨업 (테스트용으로 낮게 설정, 실제 게임은 더 높게 잡음)
+            player.level = Math.floor(player.score / 50) + 1;
+            
+            // 레벨에 따라 속도 증가 (최소 간격 100ms)
+            dropInterval = Math.max(100, 1000 - (player.level - 1) * 100);
+        }
+
+        // 점수 및 레벨 UI 업데이트
+        function updateScore() {
+            document.getElementById('score').innerText = player.score;
+            document.getElementById('level').innerText = player.level;
+        }
+
+        // 플레이어 리셋 (새 블록 생성)
+        function playerReset() {
+            // 다음 블록을 현재 블록으로 가져옴
+            if (nextPiece === null) {
+                nextPiece = createPiece(pieces[pieces.length * Math.random() | 0]);
+            }
+            player.matrix = nextPiece;
+            
+            // 새로운 다음 블록 생성
+            nextPiece = createPiece(pieces[pieces.length * Math.random() | 0]);
+            drawNext();
+
+            // 위치 초기화
+            player.pos.y = 0;
+            player.pos.x = (arena[0].length / 2 | 0) -
+                           (player.matrix[0].length / 2 | 0);
+
+            // 게임 오버 체크
+            if (collide(arena, player)) {
+                arena.forEach(row => row.fill(0));
+                player.score = 0;
+                player.level = 1;
+                updateScore();
+                updateLevel();
+            }
+        }
+
+        // 블록 내리기
+        function playerDrop() {
+            player.pos.y++;
+            if (collide(arena, player)) {
+                player.pos.y--;
+                merge(arena, player);
+                playerReset();
+                arenaSweep();
+                updateScore();
+            }
+            dropCounter = 0;
+        }
+
+        // 블록 한방에 내리기 (하드 드롭)
+        function playerHardDrop() {
+            while (!collide(arena, player)) {
+                player.pos.y++;
+            }
+            player.pos.y--;
+            merge(arena, player);
+            playerReset();
+            arenaSweep();
+            updateScore();
+            dropCounter = 0;
+        }
+
+        // 플레이어 이동
+        function playerMove(dir) {
+            player.pos.x += dir;
+            if (collide(arena, player)) {
+                player.pos.x -= dir;
+            }
+        }
+
+        // 플레이어 회전
+        function playerRotate(dir) {
+            const pos = player.pos.x;
+            let offset = 1;
+            rotate(player.matrix, dir);
+            // 회전 시 벽을 뚫는 버그 방지 (wall kick)
+            while (collide(arena, player)) {
+                player.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matrix[0].length) {
+                    rotate(player.matrix, -dir);
+                    player.pos.x = pos;
+                    return;
+                }
+            }
+        }
+
+        // --- 3. 게임 루프 및 이벤트 리스너 ---
+
+        let dropCounter = 0;
+        let dropInterval = 1000; // 초기 속도 1초
+        let lastTime = 0;
+
+        function update(time = 0) {
+            const deltaTime = time - lastTime;
+            lastTime = time;
+
+            dropCounter += deltaTime;
+            if (dropCounter > dropInterval) {
+                playerDrop();
+            }
+
+            draw();
+            requestAnimationFrame(update);
+        }
+
+        // 게임 상태 객체
+        const arena = createMatrix(10, 20);
+        
+        let nextPiece = null; // 다음 블록 저장 변수
+
+        const player = {
+            pos: {x: 0, y: 0},
+            matrix: null,
+            score: 0,
+            level: 1,
+        };
+
+        // 키보드 입력 처리
+        document.addEventListener('keydown', event => {
+            if (event.keyCode === 37) { // Left
+                playerMove(-1);
+            } else if (event.keyCode === 39) { // Right
+                playerMove(1);
+            } else if (event.keyCode === 40) { // Down
+                playerDrop();
+            } else if (event.keyCode === 38) { // Up (Rotate)
+                playerRotate(1);
+            } else if (event.keyCode === 32) { // Space (Hard Drop)
+                playerHardDrop();
+            }
+        });
+
+        // 게임 시작
+        playerReset();
+        updateScore();
+        update();
+
+    </script>
+</body>
+</html>
